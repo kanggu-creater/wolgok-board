@@ -1089,10 +1089,8 @@ html.locked body>*:not(.gate){visibility:hidden !important}
     <div class="frow">
       <label for="impTarget">넣을 곳</label>
       <select id="impTarget">
-        <option value="ref-week">지난해(2025) 주간계획</option>
-        <option value="now-week">올해(2026) 주간계획</option>
-        <option value="ref-month">지난해(2025) 월중행사</option>
-        <option value="now-month">올해(2026) 월중행사</option>
+        <option value="week">주간계획</option>
+        <option value="month">월중행사</option>
         <option value="timetable">교사 시간표(전체)</option>
         <option value="meal">급식 식단표(월별)</option>
         <option value="duty-g">급식지도 교사(월별)</option>
@@ -2995,10 +2993,8 @@ function labels(){
   document.getElementById("impBtn").classList.toggle("hidden", shRO() || quiet || noImp);
   document.getElementById("saveBtn").classList.toggle("hidden", quiet || shRO());
   var t=document.getElementById("impTarget");
-  t.options[0].textContent = "지난해("+prevY()+") 주간계획";
-  t.options[1].textContent = "올해("+curY()+") 주간계획";
-  t.options[2].textContent = "지난해("+prevY()+") 월중행사";
-  t.options[3].textContent = "올해("+curY()+") 월중행사";
+  t.options[0].textContent = "주간계획";
+  t.options[1].textContent = "월중행사";
   document.getElementById("foot").innerHTML =
     "주간계획 칸에 <b>'3교시'</b>, <b>'13:00'</b> 처럼 교시나 시각을 적어 두면 <b>오늘 시정표</b> 탭의 그 칸에 자동으로 올라갑니다. "+
     "교시가 없는 일은 시정표 맨 아래 '교시가 정해지지 않은 일'로 모입니다.<br>"+
@@ -7164,6 +7160,41 @@ var impWhere=document.getElementById("impWhere");
 var impHint=document.getElementById("impHint");
 var pendMeal=null, pendMealText="";
 var pendTT=null, pendTTText="";
+var impYear=null, impPdfText="";   /* PDF 머리글에서 읽은 학년도 · 그때 넣은 글 */
+
+/* 어느 학년도로 넣을지 — 지난해 참고 편집 중이거나, 불러온 글·PDF에 지난해 연도가 있으면 지난해,
+   그 외에는 올해로 들어간다. */
+function impMentionsYear(y){
+  return new RegExp("(^|[^0-9])"+y+"([^0-9]|$)").test(String(impText.value||""));
+}
+function impIsRef(){
+  if(ui.editRef) return true;
+  if(impYear) return +impYear===prevY();
+  return impMentionsYear(prevY());
+}
+/* 지금 고른 주 — 올해 달력에 없는 주(지난해 자료만 있는 주)도 찾아 준다 */
+function impWeek(){
+  var w=WEEKS.filter(function(x){ return x.key===ui.wk; })[0];
+  if(w) return w;
+  return refOnlyWeeks(ui.mo).filter(function(x){ return x.key===ui.wk; })[0] || null;
+}
+function impWhereUpdate(){
+  var t=impTarget.value;
+  if(t!=="week" && t!=="month") return;
+  var isRef=impIsRef();
+  var head = isRef ? ("지난해("+prevY()+") 참고 ") : (curY()+"학년도 ");
+  if(t==="week"){
+    var wk=impWeek();
+    impWhere.textContent = "→ "+head+(wk ? wk.m+"월 "+wk.w+"주" : "-");
+  } else {
+    impWhere.textContent = "→ "+head+ui.mo+"월";
+  }
+}
+function impTextChanged(){
+  /* PDF로 읽어 온 표를 손보면 PDF 머리글의 학년도는 더 믿지 않는다 */
+  if(impYear!==null && String(impText.value)!==impPdfText){ impYear=null; impPdfText=""; }
+  impWhereUpdate();
+}
 
 /* 넣어 둔 시간표 목록 (자료 넣기 창 안) */
 function ttListBox(){
@@ -7219,17 +7250,18 @@ function ttListBox(){
   });
 }
 function impRefresh(){
-  var t=impTarget.value, wk=WEEKS.filter(function(w){return w.key===ui.wk;})[0];
+  var t=impTarget.value, wk=impWeek();
   document.getElementById("impFromWrap").classList.toggle("hidden", t!=="timetable");
   var ttl=document.getElementById("impTTlist");
   if(ttl) ttl.classList.toggle("hidden", t!=="timetable");
   if(t==="timetable" && !document.getElementById("impFrom").value){
     document.getElementById("impFrom").value = todayISO();
   }
-  if(t.indexOf("week")!==-1){
-    impWhere.textContent = "→ " + (t==="ref-week"?prevY():curY()) + "학년도 " + (wk ? wk.m+"월 "+wk.w+"주" : "-");
+  if(t==="week"){
+    impWhereUpdate();
     impHint.innerHTML = "첫 칸에 <code>부서명</code>, 이어서 월·화·수·목·금 다섯 칸을 두세요. "+
-      "<code>주요 안내사항</code>·<code>기타 안건</code> 줄도 그대로 인식합니다.";
+      "<code>주요 안내사항</code>·<code>기타 안건</code> 줄도 그대로 인식합니다.<br>"+
+      "지난해("+prevY()+") 자료이거나 '지난해 참고' 편집 중이면 지난해, 그 외에는 올해("+curY()+")로 들어갑니다.";
   } else if(t==="meal"){
     var my=calYear(ui.mo, curY());
     impWhere.textContent = "\u2192 " + my + "년 " + ui.mo + "월 급식";
@@ -7274,17 +7306,20 @@ function impRefresh(){
     ttListBox();
     impReport.textContent=""; impReport.className="report";
     return;
-  } else {
-    impWhere.textContent = "→ " + (t==="ref-month"?prevY():curY()) + "학년도 " + ui.mo + "월";
+  } else if(t==="month"){
+    impWhereUpdate();
     impHint.innerHTML = "한 줄에 <code>일</code>, <code>교육(행사) 계획</code>, <code>담당부서</code> 순으로 두세요. "+
-      "가운데 요일 칸이 있어도 건너뜁니다. 한 날에 여러 건이면 한 칸 안에서 줄을 바꾸세요.";
+      "가운데 요일 칸이 있어도 건너뜁니다. 한 날에 여러 건이면 한 칸 안에서 줄을 바꾸세요.<br>"+
+      "지난해("+prevY()+") 자료이거나 '지난해 참고' 편집 중이면 지난해, 그 외에는 올해("+curY()+")로 들어갑니다.";
+  } else {
+    impWhere.textContent = "";
   }
   impReport.textContent=""; impReport.className="report";
 }
 function openImport(){
   if(readOnly) return;
-  impTarget.value = ui.view==="today" ? "meal" : (ui.view==="month" ? "ref-month" : "ref-week");
-  impText.value=""; pendMeal=null; pendMealText=""; pendTT=null; pendTTText=""; pendDuty=null; pendDutyText=""; impRefresh();
+  impTarget.value = ui.view==="today" ? "meal" : (ui.view==="month" ? "month" : "week");
+  impText.value=""; impYear=null; impPdfText=""; pendMeal=null; pendMealText=""; pendTT=null; pendTTText=""; pendDuty=null; pendDutyText=""; impRefresh();
   scrim.classList.remove("hidden");
   impText.focus();
 }
@@ -7353,6 +7388,7 @@ function mealMonthGuess(pages){
 document.getElementById("impBtn").onclick=openImport;
 document.getElementById("impCancel").onclick=closeImport;
 impTarget.onchange=impRefresh;
+impText.addEventListener("input", impTextChanged);
 scrim.addEventListener("click", function(e){ if(e.target===scrim) closeImport(); });
 
 document.getElementById("impFile").onchange=function(){
@@ -7453,8 +7489,11 @@ document.getElementById("impFile").onchange=function(){
           if(mbest){
             if(mm2>=1 && mm2<=12) ui.mo=mm2;
             render();
-            impTarget.value="now-month"; impRefresh();
             impText.value=monToTSV(mbest);
+            impPdfText=impText.value;
+            var yg=probe.match(/(20\d{2})학년도/);
+            impYear=yg ? +yg[1] : null;      /* 머리글에 학년도가 있으면 그 해로 */
+            impTarget.value="month"; impRefresh();
             impReport.textContent="월중행사표로 보여 '넣을 곳'을 월중행사로 바꿨습니다. "+mm2+"월 "+mbest.length+"칸을 담았습니다 — 확인하고 '넣기'를 눌러 주세요.";
             impReport.className="report ok";
             return;
@@ -7525,6 +7564,8 @@ document.getElementById("impFile").onchange=function(){
           impReport.className="report warn"; return;
         }
         impText.value=g.tsv;
+        impPdfText=impText.value;
+        impYear = g.meta.year ? +g.meta.year : null;
         var msg=[];
         if(g.meta.year) msg.push(g.meta.year+"학년도");
         if(g.meta.month) msg.push(g.meta.month+"월"+(g.meta.week?" "+g.meta.week+"주":" 월중"));
@@ -7533,10 +7574,10 @@ document.getElementById("impFile").onchange=function(){
         if(g.kind==="week" && g.meta.month && g.meta.week){
           var key=g.meta.month+"-"+g.meta.week;
           if(WEEKS.some(function(w){return w.key===key;})){ ui.mo=g.meta.month; ui.wk=key; moved=" 해당 주차로 옮겼습니다."; }
-          impTarget.value = (g.meta.year && g.meta.year===curY()) ? "now-week" : "ref-week";
+          impTarget.value = "week";
         } else if(g.kind==="month" && g.meta.month){
           ui.mo=g.meta.month; moved=" 해당 달로 옮겼습니다.";
-          impTarget.value = (g.meta.year && g.meta.year===curY()) ? "now-month" : "ref-month";
+          impTarget.value = "month";
         }
         render(); impRefresh();
         impReport.textContent = (msg.length? msg.join(" ")+" ":"") +
@@ -7672,19 +7713,26 @@ document.getElementById("impApply").onclick=function(){
       ". 오늘 시정표 위 '내 시간표'에서 이름을 고르면 '내 일정' 칸에 함께 나옵니다.";
     impReport.className="report ok"; return;
   }
-  if(t==="ref-week" || t==="now-week"){
-    var wk=WEEKS.filter(function(w){return w.key===ui.wk;})[0];
+  /* 주간계획·월중행사 — 지난해 자료인지 올해인지는 연도 표시와 편집 모드로 알아서 가린다 */
+  var isRef=impIsRef();
+  if(t==="week"){
+    var wk=impWeek();
     if(!wk){ impReport.textContent="먼저 주차를 고르세요."; impReport.className="report warn"; return; }
-    out=applyWeekTable(rows, t==="ref-week" ? refWeekEdit(wk.key) : wEntry(wk.key));
+    out=applyWeekTable(rows, isRef ? refWeekEdit(wk.key) : wEntry(wk.key));
+  } else if(t==="month"){
+    out=applyMonthTable(rows, isRef, ui.mo);
   } else {
-    out=applyMonthTable(rows, t==="ref-month", ui.mo);
+    impReport.textContent="넣을 곳을 고르세요."; impReport.className="report warn"; return;
   }
   if(!out.count){
     impReport.textContent="알아볼 수 있는 줄이 없습니다. 주간이면 첫 칸이 부서명인지, 월중이면 첫 칸이 날짜(숫자)인지 확인해 주세요.";
     impReport.className="report warn"; return;
   }
   markDirty(); render();
-  impReport.textContent=out.count+"칸을 넣었습니다 — "+out.rows.slice(0,8).join(", ")+(out.rows.length>8?" 외":"");
+  var w2=impWeek();
+  var spot = isRef ? ("지난해("+prevY()+") 참고 ") : (curY()+"학년도 ");
+  spot += (t==="week") ? (w2 ? w2.m+"월 "+w2.w+"주" : "-") : (ui.mo+"월");
+  impReport.textContent=out.count+"칸을 "+spot+"에 넣었습니다 — "+out.rows.slice(0,8).join(", ")+(out.rows.length>8?" 외":"");
   impReport.className="report ok";
 };
 
